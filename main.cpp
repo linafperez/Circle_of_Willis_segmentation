@@ -2,15 +2,10 @@
 #include <string>
 #include <vector>
 
-#include <itkImage.h>
-
 #include "CTAParameters.h"
 #include "MRAParameters.h"
-
-// Image type
-const unsigned int Dimension = 3;
-typedef float TPixel;
-typedef itk::Image<TPixel, Dimension> TImage;
+#include "CTAProcessor.h"
+#include "MRAProcessor.h"
 
 // General operations functions
 std::vector<std::string> listImageFiles(const std::string& inputImageFolder);
@@ -19,18 +14,6 @@ std::string buildOutputFileName(const std::string& imageFileName, const std::str
 TImage::Pointer readImage(const std::string& imageFileName);
 TImage::Pointer cutImage(TImage::Pointer inputImage, const std::string& roiMetadataFileName);
 void writeImage(TImage::Pointer outputImage, const std::string& outputImageFileName);
-
-// Preprocessing functions
-void preprocessCTAImageFolder(const std::string& inputImageFolder, const std::string& outputImageFolder, const CTAParameters& parameters);
-void preprocessMRAImageFolder(const std::string& inputImageFolder, const std::string& outputImageFolder, const MRAParameters& parameters);
-
-// Processing functions
-void enhanceCTAVesselsImageFolder(const std::string& inputImageFolder, const std::string& outputImageFolder, const CTAParameters& parameters);
-void enhanceMRAVesselsImageFolder(const std::string& inputImageFolder, const std::string& outputImageFolder, const MRAParameters& parameters);
-void createCTAVesselCandidateMaskImageFolder(const std::string& preprocessedImageFolder, const std::string& enhancedImageFolder, const std::string& candidateMaskFolder, const CTAParameters& parameters);
-void createMRAVesselCandidateMaskImageFolder(const std::string& preprocessedImageFolder, const std::string& enhancedImageFolder, const std::string& candidateMaskFolder, const MRAParameters& parameters);
-void segmentCTAVesselsByRegionGrowingImageFolder(const std::string& preprocessedImageFolder, const std::string& enhancedImageFolder, const std::string& candidateMaskFolder, const std::string& seedMaskFolder, const std::string& regionGrowingMaskFolder, const CTAParameters& parameters);
-void segmentMRAVesselsByRegionGrowingImageFolder(const std::string& preprocessedImageFolder, const std::string& enhancedImageFolder, const std::string& candidateMaskFolder, const std::string& seedMaskFolder, const std::string& regionGrowingMaskFolder, const MRAParameters& parameters);
 
 // Main function
 int main()
@@ -49,6 +32,7 @@ int main()
   const std::string ctaCandidateMaskFolder = datasetRoot + "/candidate_masks/CTA";
   const std::string ctaSeedMaskFolder = datasetRoot + "/seeds/CTA";
   const std::string ctaRegionGrowingMaskFolder = datasetRoot + "/region_growing_masks/CTA";
+  const std::string ctaFinalMaskFolder = datasetRoot + "/final_masks/CTA";
 
   /*std::vector<std::string> ctaImageFiles = listImageFiles(ctaInputImageFolder);
 
@@ -97,28 +81,58 @@ int main()
         0.5, // vesselnessGamma
       // Otsu-based tubular response mask
         0.65, // tubularOtsuThresholdScale
-
+      // Masked tubular response threshold
+        82.0, // tubularResponseMaskedPercentile
       // Seeded region growing parameters
         95.0, // regionGrowingSeedPercentile
         200, // regionGrowingMaximumNumberOfSeeds
         4.0, // regionGrowingMinimumSeedDistanceInVoxels
-
       // Strict seed selection parameters
         0.70, // seedBoneIntensityThreshold
-        3 // seedBoneMaskDilationRadius
+        3, // seedBoneMaskDilationRadius
+      // Candidate component filtering parameters
+        1, // candidateMinimumComponentSize
+        100000000, // candidateMaximumComponentSize
+        false, // removeCandidateBorderComponents
+      // Circle of Willis anatomical support mask parameters
+        true, // useCoWAnatomicalSupportMask
+        0.42, // cowSupportRadiusXFraction
+        0.42, // cowSupportRadiusYFraction
+        0.32, // cowSupportRadiusZFraction
+        0.50, // cowSupportCenterXFraction
+        0.50, // cowSupportCenterYFraction
+        0.50, // cowSupportCenterZFraction
+
+    // Postprocessing parameters
+      // Bone removal from final mask
+        true, // postprocessingBoneRemovalEnabled
+      // Final connected component filtering
+        20, // postprocessingMinimumComponentSize
+      // Final morphological refinement
+        1, // postprocessingClosingRadius
+        0, // postprocessingOpeningRadius
+      // Internal hole filling
+        1, // postprocessingHoleFillingRadius
+      // Final mask smoothing
+        0 // postprocessingMedianRadius
   );
 
+  CTAProcessor ctaProcessor(ctaParameters);
+
   // Preprocess each CTA cropped image
-  //preprocessCTAImageFolder(ctaOutputImageFolder, ctaPreprocessedImageFolder, ctaParameters);
+  //ctaProcessor.preprocessImageFolder(ctaOutputImageFolder, ctaPreprocessedImageFolder);
 
   // Enhance CTA vessels from preprocessed images
-  enhanceCTAVesselsImageFolder(ctaPreprocessedImageFolder, ctaEnhancedImageFolder, ctaParameters);
+  //ctaProcessor.enhanceVesselsImageFolder(ctaPreprocessedImageFolder, ctaEnhancedImageFolder);
 
   // Create CTA vessel candidate masks using enhanced tubular response and intensity constraints
-  createCTAVesselCandidateMaskImageFolder(ctaPreprocessedImageFolder, ctaEnhancedImageFolder, ctaCandidateMaskFolder, ctaParameters);
+  ctaProcessor.createVesselCandidateMaskImageFolder(ctaPreprocessedImageFolder, ctaEnhancedImageFolder, ctaCandidateMaskFolder);
 
   // Segment CTA vessels by seeded region growing inside the candidate mask
-  segmentCTAVesselsByRegionGrowingImageFolder(ctaPreprocessedImageFolder, ctaEnhancedImageFolder, ctaCandidateMaskFolder, ctaSeedMaskFolder, ctaRegionGrowingMaskFolder, ctaParameters);
+  ctaProcessor.segmentVesselsByRegionGrowingImageFolder(ctaPreprocessedImageFolder, ctaEnhancedImageFolder, ctaCandidateMaskFolder, ctaSeedMaskFolder, ctaRegionGrowingMaskFolder);
+
+  // Postprocess CTA region growing masks by removing bone, smoothing and filling small holes
+  ctaProcessor.postprocessVesselMaskImageFolder(ctaPreprocessedImageFolder, ctaEnhancedImageFolder, ctaRegionGrowingMaskFolder, ctaFinalMaskFolder);
 
   /*
   // -----------------------------------------------------------------------
@@ -202,17 +216,19 @@ int main()
         4.0 // regionGrowingMinimumSeedDistanceInVoxels
 );
 
+  MRAProcessor mraProcessor(mraParameters);
+
   // Preprocess each MRA cropped image
-  preprocessMRAImageFolder(mraOutputImageFolder, mraPreprocessedImageFolder, mraParameters);
+  //mraProcessor.preprocessImageFolder(mraOutputImageFolder, mraPreprocessedImageFolder);
 
   // Enhance MRA vessels from preprocessed images
-  enhanceMRAVesselsImageFolder(mraPreprocessedImageFolder, mraEnhancedImageFolder, mraParameters);
+  //mraProcessor.enhanceVesselsImageFolder(mraPreprocessedImageFolder, mraEnhancedImageFolder);
 
   // Create MRA vessel candidate masks from preprocessed and enhanced images
-  createMRAVesselCandidateMaskImageFolder(mraPreprocessedImageFolder, mraEnhancedImageFolder, mraCandidateMaskFolder, mraParameters);
+  //mraProcessor.createVesselCandidateMaskImageFolder(mraPreprocessedImageFolder, mraEnhancedImageFolder, mraCandidateMaskFolder);
 
   // Segment MRA vessels by seeded region growing inside the candidate mask
-  segmentMRAVesselsByRegionGrowingImageFolder(mraPreprocessedImageFolder, mraEnhancedImageFolder, mraCandidateMaskFolder, mraSeedMaskFolder, mraRegionGrowingMaskFolder, mraParameters);
+  //mraProcessor.segmentVesselsByRegionGrowingImageFolder(mraPreprocessedImageFolder, mraEnhancedImageFolder, mraCandidateMaskFolder, mraSeedMaskFolder, mraRegionGrowingMaskFolder);
 
 /*
   // -----------------------------------------------------------------------

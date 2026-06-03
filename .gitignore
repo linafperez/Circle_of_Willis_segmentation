@@ -2,31 +2,30 @@
 build/
 CMakeFiles/
 CMakeCache.txt
-cmake_install.cmake
 Makefile
+cmake_install.cmake
 
-# Data and image folders
+# Data folders
 data/
 test/
 
-# Medical images and large outputs
+# Medical image volumes and segmentations
 *.nii
 *.nii.gz
 *.nrrd
 *.mha
 *.mhd
+*.raw
 *.dcm
-*.png
-*.jpg
-*.jpeg
-*.tif
-*.tiff
+*.dicom
 
 # Temporary files
+*.o
+*.so
+*.dll
+*.exe
+*.out
 *.log
-*.tmp
-*.bak
-*.swp
 
 # OS/editor files
 .DS_Store

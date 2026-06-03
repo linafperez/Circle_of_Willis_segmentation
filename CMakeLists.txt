@@ -11,8 +11,17 @@ include(${ITK_USE_FILE})
 add_executable(prog_topcow
   main.cpp
   general_operations.cpp
-  preprocessing.cpp
-  processing.cpp
+
+  CTAProcessor.h
+  CTAParameters.h
+  CTAPreprocessing.cpp
+  CTAProcessing.cpp
+  CTAPostprocessing.cpp
+
+  MRAProcessor.h
+  MRAParameters.h
+  MRAPreprocessing.cpp
+  MRAProcessing.cpp
 )
 
 target_link_libraries(prog_topcow
